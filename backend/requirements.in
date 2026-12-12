@@ -1,0 +1,38 @@
+# backend/requirements.in
+# Direct dependencies only. The pinned, verified set lives in requirements.txt
+# (generated from a real install with `pip freeze`).
+
+# --- Web framework ---
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+
+# --- Validation / settings ---
+pydantic>=2.7,<3.0
+pydantic-settings>=2.3,<3.0
+email-validator>=2.1,<3.0
+
+# --- Database ---
+sqlalchemy>=2.0.30,<2.1
+asyncpg>=0.29,<1.0
+alembic>=1.13,<2.0
+
+# --- Security ---
+PyJWT>=2.8,<3.0
+bcrypt>=4.1,<5.0
+
+# --- HTTP client (Ollama, executor service) ---
+httpx>=0.27,<1.0
+
+# --- Monitoring ---
+prometheus-client>=0.20,<1.0
+
+# --- Reports ---
+reportlab>=4.2,<5.0
+
+# --- AI / multi-agent (AutoGen 0.4+ API) ---
+autogen-agentchat>=0.4,<1.0
+autogen-ext[ollama]>=0.4,<1.0
+
+# --- Testing ---
+pytest>=8.2,<9.0
+pytest-asyncio>=0.23,<1.0

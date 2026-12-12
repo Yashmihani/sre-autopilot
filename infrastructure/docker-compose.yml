@@ -1,0 +1,75 @@
+name: sre-autopilot
+
+x-sim-service: &sim-service
+  build:
+    context: ..
+    dockerfile: simulated-services/Dockerfile
+  image: sre-autopilot/sim-service:dev
+  restart: "no"            # a crash must stay down until an approved restart action
+  mem_limit: 96m
+  labels:
+    sre-autopilot.managed: "true"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sre-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sre}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sre_password}
+      POSTGRES_DB: ${POSTGRES_DB:-sre_autopilot}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 384m
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sre} -d ${POSTGRES_DB:-sre_autopilot}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  order-service:
+    <<: *sim-service
+    container_name: sre-order-service
+    environment:
+      SERVICE_NAME: order-service
+      SIM_CONTROL_TOKEN: ${SIM_CONTROL_TOKEN:-change-me-sim-token}
+    ports: ["127.0.0.1:9101:8080"]
+
+  inventory-service:
+    <<: *sim-service
+    container_name: sre-inventory-service
+    environment:
+      SERVICE_NAME: inventory-service
+      SIM_CONTROL_TOKEN: ${SIM_CONTROL_TOKEN:-change-me-sim-token}
+    ports: ["127.0.0.1:9102:8080"]
+
+  warehouse-service:
+    <<: *sim-service
+    container_name: sre-warehouse-service
+    environment:
+      SERVICE_NAME: warehouse-service
+      SIM_CONTROL_TOKEN: ${SIM_CONTROL_TOKEN:-change-me-sim-token}
+    ports: ["127.0.0.1:9103:8080"]
+
+  database-service:
+    <<: *sim-service
+    container_name: sre-database-service
+    environment:
+      SERVICE_NAME: database-service
+      SIM_CONTROL_TOKEN: ${SIM_CONTROL_TOKEN:-change-me-sim-token}
+    ports: ["127.0.0.1:9104:8080"]
+
+  shipment-service:
+    <<: *sim-service
+    container_name: sre-shipment-service
+    environment:
+      SERVICE_NAME: shipment-service
+      SIM_CONTROL_TOKEN: ${SIM_CONTROL_TOKEN:-change-me-sim-token}
+    ports: ["127.0.0.1:9105:8080"]
+
+volumes:
+  pgdata:
