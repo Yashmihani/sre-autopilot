@@ -28,6 +28,7 @@ from app.database.session import SessionLocal, dispose_engine
 from app.infra.factory import get_adapter
 from app.monitoring.collector import MonitoringService
 from app.safety.runner import PlanRunner
+from app.agents.factory import build_agents
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,9 @@ async def lifespan(app: FastAPI):
     monitor = MonitoringService(adapter, SessionLocal, settings)
     # A real container restart can take several seconds to become reachable: allow ~20 s to verify.
     runner = PlanRunner(adapter, SessionLocal, settings, monitor=monitor, verify_attempts=10)
-    orchestrator = Orchestrator(adapter, SessionLocal, gateway, runner, auto=settings.monitor_enabled)
+    triage_agent, mitigation_agent = build_agents(gateway, settings.agent_engine)
+    orchestrator = Orchestrator(adapter, SessionLocal, gateway, runner, auto=settings.monitor_enabled,
+                                triage=triage_agent, mitigation=mitigation_agent)
     monitor.incident_listeners.append(orchestrator.on_incident)
     app.state.monitor = monitor
     app.state.runner = runner

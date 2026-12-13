@@ -58,12 +58,12 @@ def metrics_dict(metric: SystemMetric | None) -> dict:
 
 class Orchestrator:
     def __init__(self, adapter: InfrastructureAdapter, session_factory, gateway: AIGateway,
-                 runner: PlanRunner, *, auto: bool = True) -> None:
+                 runner: PlanRunner, *, auto: bool = True, triage=None, mitigation=None) -> None:
         self._adapter = adapter
         self._sessions = session_factory
         self._runner = runner
-        self._triage = TriageAgent(gateway)
-        self._mitigation = MitigationAgent(gateway)
+        self._triage = triage or TriageAgent(gateway)
+        self._mitigation = mitigation or MitigationAgent(gateway)
         self.auto = auto
         self._llm_gate = asyncio.Semaphore(1)  # one LLM workload at a time (8 GB RAM)
         self._tasks: set[asyncio.Task] = set()

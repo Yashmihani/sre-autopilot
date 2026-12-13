@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = Field(default=60, ge=1, le=600)
     llm_num_ctx: int = Field(default=4096, ge=512, le=32768)
     llm_keep_alive: str = "2m"
+    agent_engine: Literal["autogen", "direct"] = "autogen"
 
     # ---- Monitoring / detection ----
     monitor_enabled: bool = True
