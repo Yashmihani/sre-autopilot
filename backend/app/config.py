@@ -61,12 +61,14 @@ class Settings(BaseSettings):
     llm_keep_alive: str = "2m"
 
     # ---- Monitoring / detection ----
+    monitor_enabled: bool = True
     monitor_interval_seconds: int = Field(default=10, ge=1, le=3600)
     detection_cpu_threshold: float = Field(default=85, ge=1, le=100)
     detection_memory_threshold: float = Field(default=90, ge=1, le=100)
     detection_error_rate_threshold: float = Field(default=0.2, ge=0, le=1)
     detection_latency_p95_ms: int = Field(default=1500, ge=1)
     detection_consecutive_failures: int = Field(default=3, ge=1, le=100)
+    incident_cooldown_seconds: int = Field(default=60, ge=0, le=3600)
     metrics_retention_hours: int = Field(default=24, ge=1)
 
     # ---- Safety / remediation ----

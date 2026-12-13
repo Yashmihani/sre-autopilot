@@ -1,7 +1,8 @@
 """FastAPI application entry point."""
 
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -9,23 +10,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.agents.orchestrator import Orchestrator
+from app.ai.gateway import get_gateway
 from app.api import ws as ws_module
 from app.api.routes import admin as admin_routes
+from app.api.routes import ai as ai_routes
 from app.api.routes import auth as auth_routes
 from app.api.routes import dashboard as dashboard_routes
 from app.api.routes import incidents as incident_routes
+from app.api.routes import remediation as remediation_routes
 from app.api.routes import services as service_routes
+from app.api.routes import simulation as simulation_routes
 from app.config import get_settings
 from app.core.logging import configure_logging
 from app.database.seed import run_seed
-from app.database.session import dispose_engine
+from app.database.session import SessionLocal, dispose_engine
+from app.infra.factory import get_adapter
+from app.monitoring.collector import MonitoringService
+from app.safety.runner import PlanRunner
 
 logger = logging.getLogger(__name__)
 
 _ERROR_CODES = {
     400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
     405: "method_not_allowed", 409: "conflict", 422: "validation_error",
-    429: "rate_limited", 503: "unavailable",
+    429: "rate_limited", 502: "bad_gateway", 503: "unavailable",
 }
 
 
@@ -42,7 +51,37 @@ async def lifespan(app: FastAPI):
         await run_seed(settings)
     except Exception:  # the API must still start so /api/health can report the problem
         logger.exception("Startup seed failed; is the database reachable and migrated?")
+
+    adapter = get_adapter()
+    gateway = get_gateway()
+    monitor = MonitoringService(adapter, SessionLocal, settings)
+    # A real container restart can take several seconds to become reachable: allow ~20 s to verify.
+    runner = PlanRunner(adapter, SessionLocal, settings, monitor=monitor, verify_attempts=10)
+    orchestrator = Orchestrator(adapter, SessionLocal, gateway, runner, auto=settings.monitor_enabled)
+    monitor.incident_listeners.append(orchestrator.on_incident)
+    app.state.monitor = monitor
+    app.state.runner = runner
+    app.state.gateway = gateway
+    app.state.orchestrator = orchestrator
+
+    background = [asyncio.create_task(runner.run_expiry_loop(), name="approval-expiry")]
+    if settings.monitor_enabled:
+        background.append(asyncio.create_task(monitor.run_forever(), name="monitor-loop"))
+    else:
+        logger.info("Monitoring loop disabled (MONITOR_ENABLED=false)")
+
     yield
+
+    for task in background:
+        task.cancel()
+    for task in background:
+        with suppress(asyncio.CancelledError):
+            await task
+    await monitor.drain()
+    await orchestrator.drain()
+    await runner.drain()
+    await gateway.close()
+    await adapter.close()
     await dispose_engine()
 
 
@@ -50,7 +89,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="SRE-Autopilot API",
-        version="0.2.0",
+        version="0.5.0",
         description="Autonomous AI-powered incident detection, RCA and remediation platform.",
         lifespan=lifespan,
     )
@@ -71,10 +110,7 @@ def create_app() -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError):
         details = [
-            {
-                "field": ".".join(str(p) for p in err["loc"] if p != "body"),
-                "message": err["msg"],
-            }
+            {"field": ".".join(str(p) for p in err["loc"] if p != "body"), "message": err["msg"]}
             for err in exc.errors()
         ]
         return _envelope(422, "Request validation failed", details)
@@ -93,6 +129,7 @@ def create_app() -> FastAPI:
             "infra_mode": s.infra_mode,
             "llm_provider": s.llm_provider,
             "demo_mode": s.demo_mode,
+            "monitor_enabled": s.monitor_enabled,
         }
 
     app.include_router(auth_routes.router)
@@ -100,6 +137,9 @@ def create_app() -> FastAPI:
     app.include_router(service_routes.router)
     app.include_router(dashboard_routes.router)
     app.include_router(admin_routes.router)
+    app.include_router(simulation_routes.router)
+    app.include_router(remediation_routes.router)
+    app.include_router(ai_routes.router)
     app.include_router(ws_module.router)
     return app
 
