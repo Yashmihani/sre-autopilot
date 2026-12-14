@@ -104,11 +104,11 @@ async def service_metrics(
         await session.scalars(
             select(SystemMetric)
             .where(SystemMetric.service_id == service.id, SystemMetric.ts >= since)
-            .order_by(SystemMetric.ts.asc())
+            .order_by(SystemMetric.ts.desc())
             .limit(2000)
         )
     ).all()
-    return [MetricPoint.model_validate(r) for r in rows]
+    return [MetricPoint.model_validate(r) for r in reversed(rows)]  # newest 2000, returned oldest first
 
 
 @router.get("/api/monitoring/metrics", response_model=MonitoringMetricsOut)

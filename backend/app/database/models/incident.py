@@ -69,6 +69,7 @@ class RcaReport(Base, TimestampMixin):
     hypotheses: Mapped[list | None] = mapped_column(JSONB)    # AI/rule hypotheses, labelled
     prevention: Mapped[list | None] = mapped_column(JSONB)
     markdown: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[dict | None] = mapped_column(JSONB)          # full structured report snapshot
     used_fallback: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     incident: Mapped[Incident] = relationship(back_populates="rca_report")

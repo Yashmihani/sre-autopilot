@@ -2,14 +2,17 @@
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager, suppress
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.agents.factory import build_agents
 from app.agents.orchestrator import Orchestrator
 from app.ai.gateway import get_gateway
 from app.api import ws as ws_module
@@ -19,6 +22,7 @@ from app.api.routes import auth as auth_routes
 from app.api.routes import dashboard as dashboard_routes
 from app.api.routes import incidents as incident_routes
 from app.api.routes import remediation as remediation_routes
+from app.api.routes import reports as report_routes
 from app.api.routes import services as service_routes
 from app.api.routes import simulation as simulation_routes
 from app.config import get_settings
@@ -27,8 +31,9 @@ from app.database.seed import run_seed
 from app.database.session import SessionLocal, dispose_engine
 from app.infra.factory import get_adapter
 from app.monitoring.collector import MonitoringService
+from app.rca.service import ReportService
 from app.safety.runner import PlanRunner
-from app.agents.factory import build_agents
+from app.api.routes import settings as settings_routes
 
 logger = logging.getLogger(__name__)
 
@@ -62,12 +67,17 @@ async def lifespan(app: FastAPI):
     orchestrator = Orchestrator(adapter, SessionLocal, gateway, runner, auto=settings.monitor_enabled,
                                 triage=triage_agent, mitigation=mitigation_agent)
     monitor.incident_listeners.append(orchestrator.on_incident)
+    reports = ReportService(SessionLocal)
     app.state.monitor = monitor
     app.state.runner = runner
     app.state.gateway = gateway
     app.state.orchestrator = orchestrator
+    app.state.reports = reports
 
-    background = [asyncio.create_task(runner.run_expiry_loop(), name="approval-expiry")]
+    background = [
+        asyncio.create_task(runner.run_expiry_loop(), name="approval-expiry"),
+        asyncio.create_task(reports.run_loop(), name="report-sweeper"),
+    ]
     if settings.monitor_enabled:
         background.append(asyncio.create_task(monitor.run_forever(), name="monitor-loop"))
     else:
@@ -92,7 +102,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="SRE-Autopilot API",
-        version="0.5.0",
+        version="0.6.0",
         description="Autonomous AI-powered incident detection, RCA and remediation platform.",
         lifespan=lifespan,
     )
@@ -103,6 +113,7 @@ def create_app() -> FastAPI:
         allow_credentials=False,  # bearer tokens, not cookies
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Content-Disposition", "X-Total-Count"],
     )
 
     @app.exception_handler(StarletteHTTPException)
@@ -123,6 +134,23 @@ def create_app() -> FastAPI:
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         return _envelope(500, "Internal server error")
 
+    _executor_probe = {"at": 0.0, "ok": None}
+
+    async def _executor_reachable() -> bool | None:
+        s = get_settings()
+        if s.infra_mode != "docker":
+            return None  # cloud mode has no executor
+        if time.monotonic() - _executor_probe["at"] < 5:  # cached: the endpoint is unauthenticated
+            return _executor_probe["ok"]
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as client:
+                r = await client.get(f"{s.executor_url.rstrip('/')}/health")
+            ok = r.status_code == 200 and r.json().get("docker") is True
+        except Exception:
+            ok = False
+        _executor_probe.update(at=time.monotonic(), ok=ok)
+        return ok
+
     @app.get("/api/health", tags=["system"])
     async def health() -> dict:
         s = get_settings()
@@ -133,6 +161,7 @@ def create_app() -> FastAPI:
             "llm_provider": s.llm_provider,
             "demo_mode": s.demo_mode,
             "monitor_enabled": s.monitor_enabled,
+            "executor_reachable": await _executor_reachable(),
         }
 
     app.include_router(auth_routes.router)
@@ -143,7 +172,9 @@ def create_app() -> FastAPI:
     app.include_router(simulation_routes.router)
     app.include_router(remediation_routes.router)
     app.include_router(ai_routes.router)
+    app.include_router(report_routes.router)
     app.include_router(ws_module.router)
+    app.include_router(settings_routes.router)
     return app
 
 

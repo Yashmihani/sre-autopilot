@@ -14,3 +14,5 @@ Thumbs.db
 *.log
 backend/generated_reports/
 backend/evaluation_results/
+
+*.pdf

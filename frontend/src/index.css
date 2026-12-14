@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 248 249 247;
+  --bg-2: 240 242 240;
+  --card: 255 255 255;
+  --ink: 37 43 42;
+  --muted: 119 127 124;
+  --line: 228 232 228;
+  --accent: 82 121 111;
+  --accent-2: 163 184 172;
+  --steel: 116 137 157;
+  --ok: 91 140 107;
+  --warn: 183 137 59;
+  --crit: 181 83 79;
+  --info: 94 134 168;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: 22 25 25;
+  --bg-2: 30 34 33;
+  --card: 35 39 38;
+  --ink: 228 233 230;
+  --muted: 150 159 155;
+  --line: 51 57 55;
+  --accent: 124 168 152;
+  --accent-2: 82 121 111;
+  --steel: 128 150 170;
+  --ok: 127 178 143;
+  --warn: 212 170 96;
+  --crit: 220 126 120;
+  --info: 126 165 197;
+  color-scheme: dark;
+}
+
+@layer base {
+  html { @apply bg-bg text-ink antialiased; }
+  body { @apply font-sans text-[14px] leading-6; }
+  * { @apply border-line; }
+  ::selection { background: rgb(var(--accent) / 0.25); }
+}
+
+@layer components {
+  .card { @apply rounded-xl border border-line bg-card shadow-card; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
