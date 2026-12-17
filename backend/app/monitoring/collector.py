@@ -29,6 +29,7 @@ class TickResult:
     sampled: int = 0
     incidents_created: list[str] = field(default_factory=list)
     suppressed: int = 0
+    skipped: str | None = None   # "gap" or "connectivity" when detection was skipped
 
 
 class MonitoringService:
@@ -54,6 +55,7 @@ class MonitoringService:
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
         self._ticks = 0
+        self._last_tick_at: float | None = None
         # Step 11's orchestrator subscribes here: async callable(incident_id: int)
         self.incident_listeners: list[Callable[[int], Awaitable[None]]] = []
 
@@ -108,6 +110,12 @@ class MonitoringService:
 
     async def _tick_locked(self) -> TickResult:
         result = TickResult()
+        now_mono = time.monotonic()
+        gap = None if self._last_tick_at is None else now_mono - self._last_tick_at
+        self._last_tick_at = now_mono
+        # A long gap between ticks means the process slept or stalled: rules must not judge that tick.
+        slept = gap is not None and gap > max(30.0, 4 * self._interval)
+
         names = self._adapter.service_names()
         samples = await asyncio.gather(*(self._sample(n) for n in names), return_exceptions=True)
 
@@ -134,9 +142,33 @@ class MonitoringService:
                     {"service": name, "health": snap.health, "cpu_percent": snap.cpu_percent,
                      "memory_percent": snap.memory_percent, "error_rate": snap.error_rate, "p95_ms": snap.p95_ms}
                 )
+                if slept:
+                    continue  # the metric is still stored; rules are not evaluated
                 detection = self._detector.evaluate(snap, logs)
                 if detection:
                     detections.append((service, detection))
+
+            # Every service vanishing at once is a monitoring/network problem, not five crashes.
+            reachable_flags = [s[0].reachable for s in samples if not isinstance(s, BaseException)]
+            all_down = len(reachable_flags) > 1 and not any(reachable_flags)
+            if slept or all_down:
+                reason = "gap" if slept else "connectivity"
+                self._detector.reset_all()
+                detections = []
+                result.skipped = reason
+                await write_audit(
+                    session,
+                    actor_type=ActorType.SYSTEM,
+                    actor_id=None,
+                    action="monitoring.tick_skipped" if slept else "monitoring.connectivity_lost",
+                    entity_type="monitor",
+                    entity_id="collector",
+                    details={
+                        "reason": reason,
+                        "gap_seconds": None if gap is None else round(gap, 1),
+                        "services_unreachable": len(reachable_flags) - sum(reachable_flags),
+                    },
+                )
             await session.commit()
 
             for service, detection in detections:
@@ -146,6 +178,9 @@ class MonitoringService:
                 else:
                     result.incidents_created.append(incident.public_id)
 
+        if result.skipped:
+            logger.warning("Detection skipped for this tick", extra={"reason": result.skipped})
+            await hub.broadcast("monitor.connectivity", {"reason": result.skipped})
         await hub.broadcast("metrics.tick", {"services": payload})
         self._ticks += 1
         if self._ticks % PRUNE_EVERY_TICKS == 0:

@@ -10,7 +10,8 @@ import jwt
 from app.config import get_settings
 
 MAX_PASSWORD_BYTES = 72  # bcrypt ignores everything past 72 bytes; we refuse instead of truncating
-_BCRYPT_ROUNDS = 12
+def _rounds() -> int:
+    return 4 if get_settings().app_env == "test" else 12  # 4 is bcrypt's minimum; tests only
 
 
 class TokenError(Exception):
@@ -21,7 +22,7 @@ def hash_password(password: str) -> str:
     raw = password.encode("utf-8")
     if len(raw) > MAX_PASSWORD_BYTES:
         raise ValueError("Password exceeds 72 bytes")
-    return bcrypt.hashpw(raw, bcrypt.gensalt(rounds=_BCRYPT_ROUNDS)).decode("ascii")
+    return bcrypt.hashpw(raw, bcrypt.gensalt(rounds=_rounds())).decode("ascii")
 
 
 def verify_password(password: str, password_hash: str) -> bool:

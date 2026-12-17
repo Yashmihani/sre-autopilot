@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/config.py -> parents[2] is the project root (where .env lives)
@@ -79,6 +79,26 @@ class Settings(BaseSettings):
     # ---- Logging ----
     log_level: str = "INFO"
     log_json: bool = True
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalise_database_url(cls, v: str) -> str:
+        """Accept the URL as Neon/Render show it and make it asyncpg-compatible."""
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+        v = v.strip()
+        if v.startswith("postgres://"):
+            v = "postgresql://" + v[len("postgres://"):]
+        if v.startswith("postgresql://"):
+            v = "postgresql+asyncpg://" + v[len("postgresql://"):]
+        parts = urlsplit(v)
+        query = []
+        for key, value in parse_qsl(parts.query, keep_blank_values=True):
+            if key == "sslmode":
+                query.append(("ssl", value))
+            elif key != "channel_binding":
+                query.append((key, value))
+        return urlunsplit(parts._replace(query=urlencode(query)))
 
     # ------------------------------------------------------------------
     @model_validator(mode="after")

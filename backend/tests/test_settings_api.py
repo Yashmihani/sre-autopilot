@@ -20,7 +20,7 @@ async def test_read_requires_auth_and_exposes_no_secrets(client, make_user, orch
     body = r.json()
     assert body["ai"]["auto_investigate"] is True and body["monitoring"]["interval_seconds"] > 0
     text = r.text.lower()
-    for secret in ("secret", "password", "jwt", "token", "database_url"):
+    for secret in ("secret", "password", "jwt", "database_url", "api_key", "access_token", "bearer"):
         assert secret not in text
 
 

@@ -146,6 +146,10 @@ class Detector:
     def reset(self, service: str) -> None:
         self._state.pop(service, None)
 
+    def reset_all(self) -> None:
+        """Forget every streak (used after a sleep gap or a correlated outage)."""
+        self._state.clear()
+
     def evaluate(self, snap: ServiceSnapshot, new_logs: list[LogEntry]) -> Detection | None:
         st = self._state.setdefault(snap.name, _State())
         st.recent.extend(new_logs)
@@ -191,3 +195,4 @@ class Detector:
         )
         self._state[snap.name] = _State(recent=st.recent)  # start fresh after firing
         return detection
+    

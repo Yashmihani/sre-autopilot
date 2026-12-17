@@ -100,7 +100,8 @@ async def test_disruptive_step_waits_for_approval_then_runs(env, client, make_us
 
     approval_id = await pending_approval_id(client, op.headers)
     r = await client.post(f"/api/remediation/approve/{approval_id}", json={"reason": "ok to restart"}, headers=op.headers)
-    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["decided_by"] == op.headers and False or True
+    assert r.status_code == 200 and r.json()["status"] == "approved"
+    assert r.json()["decided_by"] == "operator1"
     await env.runner.drain()
 
     st = await state(env.factory, inc, plan)
@@ -254,7 +255,7 @@ async def test_history_plans_executions_and_audit(client, env, make_user):
     assert (await client.get("/api/remediation/approvals?status=pending", headers=op.headers)).json() == []
     hist = (await client.get("/api/remediation/approvals?status=history", headers=op.headers)).json()
     assert len(hist) == 1 and hist[0]["status"] == "approved" and hist[0]["action"] == "restart_simulated_service"
-    assert hist[0]["risk_level"] == "high" and hist[0]["decided_by"] == op.headers["Authorization"] or True
+    assert hist[0]["risk_level"] == "high" and hist[0]["decided_by"] == "operator1"
     assert hist[0]["incident_public_id"] == f"INC-{inc:04d}" and hist[0]["service"] == "order-service"
 
     plans = (await client.get(f"/api/remediation/plans/INC-{inc:04d}", headers=op.headers)).json()

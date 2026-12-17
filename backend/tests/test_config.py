@@ -55,3 +55,8 @@ def test_json_formatter_includes_extra_fields():
     assert out["message"] == "hello world"
     assert out["incident_id"] == "INC-0001"
     assert out["level"] == "INFO"
+
+def test_database_url_is_normalised_for_asyncpg():
+    s = make(database_url="postgresql://u:p@host.neon.tech/db?sslmode=require&channel_binding=require")
+    assert s.database_url == "postgresql+asyncpg://u:p@host.neon.tech/db?ssl=require"
+    assert make(database_url="postgres://u:p@h/db").database_url == "postgresql+asyncpg://u:p@h/db"

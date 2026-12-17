@@ -1,5 +1,9 @@
 """Shared fixtures: an isolated test database, an HTTP client and user factories."""
 
+import os
+
+os.environ.setdefault("APP_ENV", "test")
+
 from types import SimpleNamespace
 
 import pytest

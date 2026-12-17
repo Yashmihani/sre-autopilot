@@ -26,6 +26,7 @@ from app.infra.base import InfrastructureAdapter
 from app.safety.plans import create_plan
 from app.safety.runner import PlanRunner
 from app.schemas.incident import IncidentOut
+from app.safety.floor import apply_playbook_floor
 
 logger = logging.getLogger(__name__)
 
@@ -211,14 +212,26 @@ class Orchestrator:
             model=res.model, used_fallback=res.used_fallback, latency_ms=res.latency_ms,
         )
 
-        # The proposal is only a proposal: the safety layer validates it independently.
+               # The proposal is only a proposal. For model-written plans, a deterministic floor guarantees a
+        # path to the category's escalation step; the safety layer then validates everything independently.
+        proposed = [(a.action, a.rationale) for a in proposal.actions]
+        floor_added: list[str] = []
+        if not res.used_fallback:
+            proposed, floor_added = apply_playbook_floor(report.category, proposed)
+        plan_rationale = proposal.summary
+        if floor_added:
+            plan_rationale += f" [Playbook floor added: {', '.join(floor_added)}]"
         async with self._sessions() as s:
             incident = await s.get(Incident, incident_id, populate_existing=True)
             outcome = await create_plan(
-                s, self._adapter, incident, [(a.action, a.rationale) for a in proposal.actions],
-                execution_id=eid, rationale=proposal.summary,
+                s, self._adapter, incident, proposed, execution_id=eid, rationale=plan_rationale,
             )
         rejected = [{"action": r.action, "reason": r.reason} for r in outcome.rejections]
+        if floor_added:
+            await self._message(
+                orch_eid, incident_id, "tool", tool_name="playbook_floor", tool_args={"category": report.category},
+                tool_result={"added": floor_added, "reason": "model plan had no path to the escalation step"},
+            )
         if outcome.plan is None:
             await self._message(orch_eid, incident_id, "tool", tool_name="create_plan",
                                 tool_result={"plan_id": None, "rejections": rejected})

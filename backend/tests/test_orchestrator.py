@@ -179,16 +179,18 @@ async def test_ungrounded_triage_falls_back_but_mitigation_keeps_llm(factory):
     assert not st.execs["mitigation"].used_fallback
 
 
-async def test_unsafe_llm_plan_is_rejected_and_incident_escalated(factory, client, make_user):
+async def test_unsafe_llm_step_is_rejected_but_floor_keeps_a_safe_path(factory, client, make_user):
     admin = await make_user("admin")
     env = build(factory, AIGateway(FakeClient(triage(), proposal("restart_container"))))  # service is up
     inc = await detect(env, "database-service", "db_connection_timeout")
     st = await snapshot(factory, inc.id)
-    assert st.incident.status == "escalated" and st.plans == [] and st.actions == []
-    assert st.execs["orchestrator"].output["outcome"] == "no_valid_plan"
+    steps = [s["action"] for s in st.plans[0].steps]
+    assert steps == ["restart_simulated_service"]            # restart_container was refused; the floor step remains
+    assert st.incident.status == "awaiting_approval" and st.actions == []   # nothing ran without approval
     audit = (await client.get("/api/audit?entity_type=incident&limit=200", headers=admin.headers)).json()
-    actions = {a["action"] for a in audit["items"]}
-    assert {"remediation.plan_rejected", "remediation.no_valid_plan", "investigation.started"} <= actions
+    assert "remediation.plan_created" in {a["action"] for a in audit["items"]}
+    created = next(a for a in audit["items"] if a["action"] == "remediation.plan_created")
+    assert any(r["action"] == "restart_container" for r in created["details"]["rejections"])
 
 
 async def test_failure_escalates_and_marks_executions_failed(env):
