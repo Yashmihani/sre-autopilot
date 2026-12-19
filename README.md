@@ -8,11 +8,11 @@ A monitoring loop detects failures in five simulated services. A deterministic o
 The demo runs in *cloud simulation mode*: simulated infrastructure, rule-based AI. The backend is on a free tier that sleeps when idle, so the first request can take about 50 seconds. Anyone can register, but new accounts are read-only viewers.
 
 
-[Dashboard](docs/screenshots/dashboard.png)
-[Incident details](docs/screenshots/incident-detail.png)
-[AIAgents] (docs/screenshots/ai-agents.png)
-[Monitoring] (docs/screenshots/monitoring.png)
-[Approvals](docs/screenshots/approvals.png)
+[Dashboard] docs/screenshots/dashboard.png
+[IncidentDetails] docs/screenshots/incident-detail.png
+[AIAgents] docs/screenshots/ai-agents.png
+[Monitoring] docs/screenshots/monitoring.png
+[Approvals] docs/screenshots/approvals.png
 
 
 ---
